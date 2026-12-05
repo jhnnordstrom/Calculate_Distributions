@@ -177,14 +177,70 @@ def is_us_related(row):
     return False
 
 
-def print_totals_table(rows, total_native, total_cad, usd_cad_rate):
+def compute_totals_rows(df, usd_cad_rate):
+    """
+    Compute the TOTALS summary rows for a given subset of the dataframe.
+
+    Returns (rows, total_native, total_cad) where rows is a list of dicts
+    with keys: label, count, native, cad.
+    """
+    can_div = df[df["Category"] == "CAN Dividend"]["Net amount Clean"].sum()
+    us_div = df[df["Category"] == "US Dividend"]["Net amount Clean"].sum()
+    can_dist = df[df["Category"] == "CAN Distribution"]["Net amount Clean"].sum()
+    us_dist = df[df["Category"] == "US Distribution"]["Net amount Clean"].sum()
+
+    can_div_count = int((df["Category"] == "CAN Dividend").sum())
+    us_div_count = int((df["Category"] == "US Dividend").sum())
+    can_dist_count = int((df["Category"] == "CAN Distribution").sum())
+    us_dist_count = int((df["Category"] == "US Distribution").sum())
+
+    # US-related CAD conversions
+    us_div_cad = us_div * usd_cad_rate
+    us_dist_cad = us_dist * usd_cad_rate
+
+    # Interest: split into USD-related and CAD-related
+    us_interest = df[
+        (df["Category"] == "Interest") & (df["Is USD"] == True)
+    ]["Net amount Clean"].sum()
+    cad_interest = df[
+        (df["Category"] == "Interest") & (df["Is USD"] == False)
+    ]["Net amount Clean"].sum()
+    us_interest_cad = us_interest * usd_cad_rate
+
+    us_interest_count = int(
+        ((df["Category"] == "Interest") & (df["Is USD"] == True)).sum()
+    )
+    cad_interest_count = int(
+        ((df["Category"] == "Interest") & (df["Is USD"] == False)).sum()
+    )
+
+    # Canadian distributions are already in CAD
+    can_dist_cad = can_dist
+
+    rows = [
+        {"label": "Canadian Dividends",     "count": can_div_count,      "native": can_div,      "cad": can_div},
+        {"label": "US Dividends",           "count": us_div_count,       "native": us_div,       "cad": us_div_cad},
+        {"label": "Canadian Distributions", "count": can_dist_count,     "native": can_dist,     "cad": can_dist_cad},
+        {"label": "US Distributions",       "count": us_dist_count,      "native": us_dist,      "cad": us_dist_cad},
+        {"label": "Interest (USD-related)", "count": us_interest_count,  "native": us_interest,  "cad": us_interest_cad},
+        {"label": "Interest (CAD-related)", "count": cad_interest_count, "native": cad_interest, "cad": cad_interest},
+    ]
+
+    total_native = sum(r["native"] for r in rows)
+    total_cad = sum(r["cad"] for r in rows)
+
+    return rows, total_native, total_cad
+
+
+def print_totals_table(rows, total_native, total_cad, usd_cad_rate, title="TOTALS"):
     """
     Print the TOTALS table with % columns.
 
     rows: list of dicts with keys: label, count, native, cad
+    title: optional heading shown above the table
     """
     print("=" * 96)
-    print("TOTALS")
+    print(title)
     print("=" * 96)
     print(f"{'Category':<25} {'Count':>6} {'Native ($)':>15} {'% Native':>9} "
           f"{'CAD ($)':>15} {'% CAD':>9}")
@@ -249,55 +305,40 @@ def main():
     df["Is USD"] = df.apply(is_us_related, axis=1)
 
     # ─────────────────────────────────────────────────────────
-    # Summary totals
+    # Overall TOTALS TABLE (with % columns)
     # ─────────────────────────────────────────────────────────
-    can_div = df[df["Category"] == "CAN Dividend"]["Net amount Clean"].sum()
-    us_div = df[df["Category"] == "US Dividend"]["Net amount Clean"].sum()
-    can_dist = df[df["Category"] == "CAN Distribution"]["Net amount Clean"].sum()
-    us_dist = df[df["Category"] == "US Distribution"]["Net amount Clean"].sum()
-    interest = df[df["Category"] == "Interest"]["Net amount Clean"].sum()
-
-    can_div_count = (df["Category"] == "CAN Dividend").sum()
-    us_div_count = (df["Category"] == "US Dividend").sum()
-    can_dist_count = (df["Category"] == "CAN Distribution").sum()
-    us_dist_count = (df["Category"] == "US Distribution").sum()
-    interest_count = (df["Category"] == "Interest").sum()
-
-    # US-related CAD conversions
-    us_div_cad = us_div * usd_cad_rate
-    us_dist_cad = us_dist * usd_cad_rate
-
-    # Interest: split into USD-related and CAD-related
-    us_interest = df[
-        (df["Category"] == "Interest") & (df["Is USD"] == True)
-    ]["Net amount Clean"].sum()
-    cad_interest = df[
-        (df["Category"] == "Interest") & (df["Is USD"] == False)
-    ]["Net amount Clean"].sum()
-    us_interest_cad = us_interest * usd_cad_rate
-
-    us_interest_count = ((df["Category"] == "Interest") & (df["Is USD"] == True)).sum()
-    cad_interest_count = ((df["Category"] == "Interest") & (df["Is USD"] == False)).sum()
-
-    # Combine Canadian distributions (native = CAD)
-    can_dist_cad = can_dist
-
-    total_cad = (can_div + us_div_cad + can_dist_cad + us_dist_cad
-                 + cad_interest + us_interest_cad)
-    total_native = can_div + us_div + can_dist + us_dist + interest
-
-    # ─────────────────────────────────────────────────────────
-    # TOTALS TABLE (with % columns)
-    # ─────────────────────────────────────────────────────────
-    totals_rows = [
-        {"label": "Canadian Dividends",    "count": can_div_count,     "native": can_div,        "cad": can_div},
-        {"label": "US Dividends",          "count": us_div_count,      "native": us_div,         "cad": us_div_cad},
-        {"label": "Canadian Distributions","count": can_dist_count,    "native": can_dist,       "cad": can_dist_cad},
-        {"label": "US Distributions",      "count": us_dist_count,     "native": us_dist,        "cad": us_dist_cad},
-        {"label": "Interest (USD-related)","count": us_interest_count, "native": us_interest,    "cad": us_interest_cad},
-        {"label": "Interest (CAD-related)","count": cad_interest_count,"native": cad_interest,   "cad": cad_interest},
-    ]
+    totals_rows, total_native, total_cad = compute_totals_rows(df, usd_cad_rate)
     print_totals_table(totals_rows, total_native, total_cad, usd_cad_rate)
+
+    # ─────────────────────────────────────────────────────────
+    # PER-ACCOUNT TOTALS TABLES
+    # ─────────────────────────────────────────────────────────
+    if "Account description" in df.columns:
+        # Normalize blank/NaN account names so they still get a group
+        account_series = df["Account description"].fillna("(blank)").astype(str).str.strip()
+        account_series = account_series.replace("", "(blank)")
+        df = df.assign(**{"Account description Clean": account_series})
+
+        accounts = sorted(df["Account description Clean"].unique())
+
+        print()
+        print("=" * 96)
+        print("TOTALS BY ACCOUNT DESCRIPTION")
+        print("=" * 96)
+
+        for account in accounts:
+            account_df = df[df["Account description Clean"] == account]
+            if len(account_df) == 0:
+                continue
+            rows, acct_native, acct_cad = compute_totals_rows(account_df, usd_cad_rate)
+            print()
+            print_totals_table(
+                rows, acct_native, acct_cad, usd_cad_rate,
+                title=f"TOTALS — Account: {account}",
+            )
+    else:
+        print()
+        print("  ⚠ 'Account description' column not found — skipping per-account breakdown.")
 
     # ─────────────────────────────────────────────────────────
     # Detailed breakdown — Canadian Dividends (true dividends only)
@@ -314,7 +355,7 @@ def main():
             print(f"{str(r['Trade date']):<12} {str(r['Symbol']):<10} "
                   f"{str(r['Operation Clean']):<15} {r['Net amount Clean']:>15,.2f}")
         print("-" * 78)
-        print(f"{'TOTAL CANADIAN DIVIDENDS':<40} {can_div:>15,.2f}")
+        print(f"{'TOTAL CANADIAN DIVIDENDS':<40} {can_div_rows['Net amount Clean'].sum():>15,.2f}")
     else:
         print("  (none)")
     print("=" * 78)
@@ -334,7 +375,7 @@ def main():
             print(f"{str(r['Trade date']):<12} {str(r['Symbol']):<10} "
                   f"{str(r['Operation Clean']):<15} {r['Net amount Clean']:>15,.2f}")
         print("-" * 78)
-        print(f"{'TOTAL CANADIAN DISTRIBUTIONS':<40} {can_dist:>15,.2f}")
+        print(f"{'TOTAL CANADIAN DISTRIBUTIONS':<40} {can_dist_rows['Net amount Clean'].sum():>15,.2f}")
     else:
         print("  (none)")
     print("=" * 78)
@@ -355,8 +396,9 @@ def main():
             cad_amt = usd_amt * usd_cad_rate
             print(f"{str(r['Trade date']):<12} {str(r['Symbol']):<10} "
                   f"{str(r['Operation Clean']):<15} {usd_amt:>12,.2f} {cad_amt:>14,.2f}")
+        us_div_total = us_div_rows['Net amount Clean'].sum()
         print("-" * 78)
-        print(f"{'TOTAL US DIVIDENDS':<40} {us_div:>12,.2f} {us_div_cad:>14,.2f}")
+        print(f"{'TOTAL US DIVIDENDS':<40} {us_div_total:>12,.2f} {us_div_total * usd_cad_rate:>14,.2f}")
     else:
         print("  (none)")
     print("=" * 78)
@@ -377,8 +419,9 @@ def main():
             cad_amt = usd_amt * usd_cad_rate
             print(f"{str(r['Trade date']):<12} {str(r['Symbol']):<10} "
                   f"{str(r['Operation Clean']):<15} {usd_amt:>12,.2f} {cad_amt:>14,.2f}")
+        us_dist_total = us_dist_rows['Net amount Clean'].sum()
         print("-" * 78)
-        print(f"{'TOTAL US DISTRIBUTIONS':<40} {us_dist:>12,.2f} {us_dist_cad:>14,.2f}")
+        print(f"{'TOTAL US DISTRIBUTIONS':<40} {us_dist_total:>12,.2f} {us_dist_total * usd_cad_rate:>14,.2f}")
     else:
         print("  (none)")
     print("=" * 78)
@@ -404,9 +447,14 @@ def main():
                   f"{str(r['Operation Clean']):<15} {native_amt:>12,.2f} "
                   f"{cur:<4} {cad_amt:>14,.2f}")
         print("-" * 78)
-        total_interest_cad = us_interest_cad + cad_interest
-        print(f"{'TOTAL INTEREST':<40} {interest:>12,.2f} "
-              f"{'':<4} {total_interest_cad:>14,.2f}")
+        # Recompute interest totals for the detail footer
+        interest_total_native = int_rows['Net amount Clean'].sum()
+        interest_total_cad = sum(
+            r['Net amount Clean'] * usd_cad_rate if r['Is USD'] else r['Net amount Clean']
+            for _, r in int_rows.iterrows()
+        )
+        print(f"{'TOTAL INTEREST':<40} {interest_total_native:>12,.2f} "
+              f"{'':<4} {interest_total_cad:>14,.2f}")
     else:
         print("  (none)")
     print("=" * 78)
